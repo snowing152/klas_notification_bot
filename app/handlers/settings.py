@@ -10,7 +10,12 @@ from app.keyboards import (
     create_login_klas_keyboard,
     create_settings_keyboard,
 )
-from app.database.database import get_user, get_user_settings, update_user_settings
+from app.database.database import (
+    get_user,
+    get_user_settings,
+    mark_announcement_seen,
+    update_user_settings,
+)
 from app.services.announcements import ANNOUNCEMENTS
 from app.utils.language_utils import get_user_language_with_fallback
 
@@ -108,10 +113,22 @@ async def process_settings_callback(callback_query: types.CallbackQuery):
 
 
 async def process_announcement_callback(callback_query: types.CallbackQuery):
-    """The two buttons under a feature announcement."""
+    """The buttons under an announcement: opt in/out, or "already did it"."""
     try:
         user_lang = await get_user_language_with_fallback(callback_query)
         data = callback_query.data
+
+        if data.startswith("announce_done_"):
+            await _silence_follow_ups(callback_query, data.removeprefix("announce_done_"))
+            # Keep the text: it still says where and until when.
+            try:
+                await callback_query.message.edit_reply_markup(reply_markup=None)
+            except TelegramBadRequest as e:
+                # A double tap: the first tap already removed the button.
+                if "message is not modified" not in str(e):
+                    raise
+            await callback_query.answer(Strings.get("announcement_done", user_lang))
+            return
 
         if data.startswith("announce_on_"):
             key, enable = data.removeprefix("announce_on_"), True
@@ -137,6 +154,15 @@ async def process_announcement_callback(callback_query: types.CallbackQuery):
     except Exception as e:
         logging.error(f"Error in process_announcement_callback: {e}")
         await callback_query.answer()
+
+
+async def _silence_follow_ups(callback_query: types.CallbackQuery, key: str) -> None:
+    """Mark the announcement's follow-up reminders as seen for this user."""
+    user_id = str(callback_query.from_user.id)
+    for silenced in ANNOUNCEMENTS.get(key, {}).get("silences", ()):
+        # mark_announcement_seen is idempotent, so a double tap needs no check.
+        if not await mark_announcement_seen(user_id, silenced):
+            logging.error(f"Could not silence {silenced} for {user_id}")
 
 
 def register_handlers(dp: Dispatcher):

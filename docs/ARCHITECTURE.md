@@ -53,7 +53,8 @@ for the reason given in [DEPLOYMENT.md](DEPLOYMENT.md#logs).
 Startup, in order: `initialize_bot_menu()` pushes the command descriptions, `init_db()`
 creates tables and applies data fixes ([DATABASE.md](DATABASE.md)), `setup_handlers(dp)`
 registers handlers, `announce_pending()` is started as a task so polling does not wait
-on it, and then the two tasks above. All of it sits inside one `try`, and a failure is
+on it (the notification loop calls it again every cycle, for dated announcements), and
+then the two tasks above. All of it sits inside one `try`, and a failure is
 re-raised so the process exits non-zero — which is what lets the `ON_FAILURE` restart
 policy in `railway.json` and `Restart=on-failure` in `botdaemon.service` act on it. The
 `finally` closes the bot session.

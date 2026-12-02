@@ -190,3 +190,77 @@ async def test_a_toggle_by_an_unregistered_user_asks_them_to_register():
         "need_to_register", Language.EN
     )
     assert await get_user_settings("557") is None
+
+
+@pytest.mark.asyncio
+async def test_done_button_silences_the_later_reminders(monkeypatch):
+    from app.database.database import has_seen_announcement
+
+    monkeypatch.setitem(
+        announcements.ANNOUNCEMENTS,
+        "nag_v1",
+        {"text_key": "settings_header", "silences": ("nag_v1_d1", "nag_v1_d0")},
+    )
+    callback = make_callback("announce_done_nag_v1")
+    callback.message.edit_reply_markup = AsyncMock()
+
+    await process_announcement_callback(callback)
+
+    assert await has_seen_announcement("555", "nag_v1_d1") is True
+    assert await has_seen_announcement("555", "nag_v1_d0") is True
+    # The announcement text stays; only the button goes away
+    callback.message.edit_text.assert_not_called()
+    callback.message.edit_reply_markup.assert_called_once_with(reply_markup=None)
+    callback.answer.assert_called_once_with(
+        Strings.get("announcement_done", Language.EN)
+    )
+
+
+@pytest.mark.asyncio
+async def test_done_button_tapped_twice_still_answers(monkeypatch):
+    """Two taps before the button disappears: the second must not error out."""
+    monkeypatch.setitem(
+        announcements.ANNOUNCEMENTS,
+        "nag_v1",
+        {"text_key": "settings_header", "silences": ("nag_v1_d1",)},
+    )
+    first = make_callback("announce_done_nag_v1")
+    first.message.edit_reply_markup = AsyncMock()
+    await process_announcement_callback(first)
+
+    second = make_callback("announce_done_nag_v1")
+    second.message.edit_reply_markup = AsyncMock()
+    await process_announcement_callback(second)
+
+    second.answer.assert_called_once_with(
+        Strings.get("announcement_done", Language.EN)
+    )
+
+
+@pytest.mark.asyncio
+async def test_done_button_second_tap_on_a_message_without_buttons(monkeypatch, caplog):
+    """The second tap's edit is refused by Telegram: the keyboard is already gone."""
+    import logging
+
+    monkeypatch.setitem(
+        announcements.ANNOUNCEMENTS,
+        "nag_v1",
+        {"text_key": "settings_header", "silences": ("nag_v1_d1",)},
+    )
+    first = make_callback("announce_done_nag_v1")
+    first.message.edit_reply_markup = AsyncMock()
+    await process_announcement_callback(first)
+
+    second = make_callback("announce_done_nag_v1")
+    second.message.edit_reply_markup = AsyncMock(
+        side_effect=TelegramBadRequest(
+            method=None, message="Bad Request: message is not modified"
+        )
+    )
+    with caplog.at_level(logging.ERROR):
+        await process_announcement_callback(second)
+
+    second.answer.assert_called_once_with(
+        Strings.get("announcement_done", Language.EN)
+    )
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
