@@ -84,3 +84,13 @@ def fresh_login_limiter():
     login_limiter._failures.clear()
     yield
     login_limiter._failures.clear()
+
+
+@pytest.fixture(autouse=True)
+def fresh_announcement_memory():
+    """announcements remembers its sends per process; a test must not inherit them."""
+    from app.services import announcements
+
+    announcements._sent_this_process.clear()
+    yield
+    announcements._sent_this_process.clear()

@@ -1234,3 +1234,33 @@ async def test_a_deleted_user_is_not_requeued_when_the_write_fails(monkeypatch):
     await notifications._record_sent("1", [("A_homeworks_Report", "new")])
 
     assert notifications._unrecorded == {}
+
+
+@pytest.mark.asyncio
+async def test_announcements_still_run_when_the_cycle_fails(monkeypatch):
+    """A failed deadline check must not also skip the day's dated announcement."""
+    sleeps = 0
+
+    async def fake_sleep(_seconds):
+        nonlocal sleeps
+        sleeps += 1
+        if sleeps > 1:
+            raise asyncio.CancelledError
+
+    async def broken_users():
+        raise RuntimeError("database is locked")
+
+    announced = []
+
+    async def fake_announce():
+        announced.append(True)
+        return 0
+
+    monkeypatch.setattr(notifications.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(notifications, "get_all_users", broken_users)
+    monkeypatch.setattr(notifications, "announce_pending", fake_announce)
+
+    with pytest.raises(asyncio.CancelledError):
+        await notifications.check_todos()
+
+    assert announced == [True]

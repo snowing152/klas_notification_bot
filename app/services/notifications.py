@@ -18,6 +18,7 @@ from app.database.database import (
     update_notification_state,
 )
 from app.keyboards import create_klas_relogin_keyboard
+from app.services.announcements import announce_pending
 from app.services.klas_session import SessionStatus, open_session, set_login_prompt_sent
 from app.strings import Strings, Language
 from app.utils import timezone
@@ -640,3 +641,11 @@ async def check_todos():
             logging.log(level, message)
         except Exception as e:
             logging.error(f"Error in check_todos: {e}", exc_info=True)
+
+        # Its own try: a failed deadline check must not also skip the day's
+        # dated announcement. Awaited inline because it is usually a no-op;
+        # it only sends on the few cycles where an entry first becomes due.
+        try:
+            await announce_pending()
+        except Exception as e:
+            logging.error(f"Error sending announcements: {e}", exc_info=True)

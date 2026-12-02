@@ -185,12 +185,33 @@ crosses midnight.
 ## Feature announcements
 
 `ANNOUNCEMENTS` in `app/services/announcements.py` is a dict of one-time messages keyed
-by name; `announce_pending()` runs at every startup and sends each entry to every user
-who has not seen it. `announcements_seen` is keyed by announcement name, which is what makes
+by name; `announce_pending()` runs at every startup and after every notification cycle,
+and sends each due entry to every user who has not seen it. `announcements_seen` is keyed by announcement name, which is what makes
 `app/services/announcements.py` safe to run on every startup. A redeploy cannot repeat
 one, and a user who registers later still gets it. A row is written only after the send succeeded. An entry
 with a `"setting"` gets buttons that switch that `user_settings` column; without one it
-is plain text. The dict is empty at the moment.
+is plain text.
+
+An entry can be dated with `"start"` and/or `"end"` (naive Seoul time, compared with
+`timezone.now()`): it is due only while `start <= now < end`. Because the cycle also calls
+`announce_pending()`, a dated entry goes out within one `NOTIFICATION_CHECK_INTERVAL` of its
+start. The end matters as much as the start: a bot that was down for the whole window
+must not send a "1 day left" message on the wrong day, so an entry past its end is never
+sent; the window is checked again before each user, so a long run stops at the end too.
+
+Only one `announce_pending()` runs at a time: a call made while the startup run is still
+sending returns at once. `mark_announcement_seen` is idempotent (`INSERT ... ON CONFLICT
+DO NOTHING`), because the send loop and an "already did it" tap can write the same row.
+If writing the row fails after a send, the process remembers the send in memory, so the
+user gets at most one repeat after a restart, not one every cycle. The cycle calls
+`announce_pending()` in its own `try`, so a failed deadline check does not skip it. An entry with `"silences"` (a tuple of keys) gets one "already did it" button
+(`announce_done_<key>`); tapping it marks those keys as seen for that user, which stops
+the follow-up reminders of a campaign, and removes the button but keeps the text.
+
+Currently holds the 2026 fall lecture evaluation (강의평가) campaign: the main notice
+until 2026-12-12, then reminders on 2026-12-13 and 2026-12-14 from 10:00. It is temporary:
+delete the three `lecture_eval_2026_2*` entries and their `lecture_eval_*` strings after
+2026-12-15. Keep the `start`/`end`/`silences` support for the next campaign.
 
 ## Admin broadcast
 

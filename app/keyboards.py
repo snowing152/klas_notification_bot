@@ -283,3 +283,14 @@ def create_announcement_keyboard(user_lang: Language, key: str):
     builder.adjust(2)
 
     return builder.as_markup()
+
+
+def create_done_keyboard(user_lang: Language, key: str):
+    """One "already did it" button that silences an announcement's follow-ups."""
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text=Strings.get("announcement_done_button", user_lang),
+        callback_data=f"announce_done_{key}",
+    )
+
+    return builder.as_markup()
