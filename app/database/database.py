@@ -577,10 +577,19 @@ async def has_seen_announcement(user_id: str, key: str) -> bool:
 
 
 async def mark_announcement_seen(user_id: str, key: str) -> bool:
+    """Record that a user has an announcement. True also when it was already recorded.
+
+    Idempotent because two writers race for the same row: the send loop and the
+    user's "already did it" tap. The second one is not an error.
+    """
     async with AsyncSessionLocal() as session:
         async with session.begin():
             try:
-                session.add(AnnouncementSeen(user_id=user_id, key=key))
+                await session.execute(
+                    sqlite_insert(AnnouncementSeen)
+                    .values(user_id=user_id, key=key)
+                    .on_conflict_do_nothing()
+                )
                 await session.commit()
                 return True
             except SQLAlchemyError as e:
